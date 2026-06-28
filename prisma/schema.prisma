@@ -1,0 +1,83 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Note {
+  id         String   @id @default(cuid())
+  title      String
+  content    String
+  tags       String   @default("[]")
+  isPinned   Boolean  @default(false)
+  isStarred  Boolean  @default(false)
+  notebookId String?
+  notebook   Notebook? @relation(fields: [notebookId], references: [id], onDelete: SetNull)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+model Notebook {
+  id        String     @id @default(cuid())
+  name      String
+  parentId  String?
+  parent    Notebook?  @relation("NotebookTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children  Notebook[] @relation("NotebookTree")
+  notes     Note[]
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+}
+
+model Category {
+  id        String     @id @default(cuid())
+  name      String
+  parentId  String?
+  parent    Category?  @relation("CategoryTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children  Category[] @relation("CategoryTree")
+  bookmarks Bookmark[]
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+}
+
+model Bookmark {
+  id          String    @id @default(cuid())
+  url         String    @unique
+  title       String
+  description String?
+  favicon     String?
+  tags        String    @default("[]")
+  isArchived  Boolean   @default(false)
+  categoryId  String?
+  category    Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+}
+
+model Task {
+  id          String   @id @default(cuid())
+  title       String
+  description String   @default("")
+  status      String   @default("TODO")
+  x           Float    @default(0)
+  y           Float    @default(0)
+  progress    Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  dependencies TaskDependency[]
+  dependents   TaskDependency[] @relation("TaskDependents")
+}
+
+/// 依赖关系:A 依赖 B 表示 B 完成后 A 才能开始
+model TaskDependency {
+  id         String @id @default(cuid())
+  taskId     String
+  dependsOnId String
+  task       Task   @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  dependsOn  Task   @relation("TaskDependents", fields: [dependsOnId], references: [id], onDelete: Cascade)
+
+  @@unique([taskId, dependsOnId])
+}
