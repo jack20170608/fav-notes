@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useCallback } from "react";
+import { useState, useRef, useCallback, useEffect } from "react";
 import { Task, TaskWithDeps } from "@/types";
 import { DagNode } from "@/components/tasks/DagNode";
 import { cn } from "@/lib/utils";
@@ -34,6 +34,11 @@ export function DagCanvas({
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [isPanning, setIsPanning] = useState(false);
   const panStart = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
+  // 同步 livePositions 到 ref,使拖拽结束的回调能读到最新值(避免闭包过期)
+  const livePositionsRef = useRef(livePositions);
+  useEffect(() => {
+    livePositionsRef.current = livePositions;
+  }, [livePositions]);
 
   // 用 livePositions 覆盖任务位置
   const positionOf = (task: Task) => livePositions[task.id] ?? { x: task.x, y: task.y };
@@ -47,10 +52,18 @@ export function DagCanvas({
     })
   ).filter(Boolean) as { source: Task; target: Task }[];
 
-  const handleWheel = useCallback((e: React.WheelEvent) => {
-    e.preventDefault();
-    const delta = e.deltaY > 0 ? -0.1 : 0.1;
-    setScale((s) => Math.min(2, Math.max(0.3, s + delta)));
+  // 用原生 non-passive wheel 监听,使 preventDefault 生效(React onWheel 是 passive)
+  const canvasRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = canvasRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const delta = e.deltaY > 0 ? -0.1 : 0.1;
+      setScale((s) => Math.min(2, Math.max(0.3, s + delta)));
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
   }, []);
 
   const handleCanvasMouseDown = useCallback(
@@ -93,9 +106,9 @@ export function DagCanvas({
 
   return (
     <div
+      ref={canvasRef}
       data-canvas="true"
       onMouseDown={handleCanvasMouseDown}
-      onWheel={handleWheel}
       className={cn(
         "relative h-full w-full overflow-hidden bg-surface-bright",
         isPanning ? "cursor-grabbing" : "cursor-grab"
@@ -103,7 +116,8 @@ export function DagCanvas({
       style={{
         backgroundImage:
           "radial-gradient(var(--outline-variant) 1px, transparent 1px)",
-        backgroundSize: "24px 24px",
+        backgroundSize: `${24 * scale}px ${24 * scale}px`,
+        backgroundPosition: `${pan.x}px ${pan.y}px`,
       }}
     >
       {/* 缩放控件 */}
@@ -195,7 +209,8 @@ export function DagCanvas({
               onDrag(id, dx / scale, dy / scale);
             }}
             onDragEnd={() => {
-              const p = positionOf(task);
+              // 读最新 livePosition(ref,避免闭包捕获过期值)
+              const p = livePositionsRef.current[task.id] ?? positionOf(task);
               onDragEnd(task.id, p.x, p.y);
             }}
             onCycleStatus={onCycleStatus}
