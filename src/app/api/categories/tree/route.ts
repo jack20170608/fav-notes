@@ -1,14 +1,18 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { CategoryTreeNode } from "@/types";
+import { CategoryTreeNode, Category } from "@/types";
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
+    const { searchParams } = new URL(request.url);
+    const type = searchParams.get("type") || "note";
+
     const categories = await prisma.category.findMany({
+      where: { type },
       orderBy: [{ name: "asc" }],
       include: {
         _count: {
-          select: { bookmarks: true },
+          select: { bookmarks: true, notes: true },
         },
       },
     });
@@ -18,11 +22,13 @@ export async function GET() {
       return categories
         .filter((cat) => cat.parentId === parentId)
         .map((cat) => ({
-          id: cat.id,
-          name: cat.name,
+          ...cat,
+          type: cat.type as "note" | "bookmark",
           parentId: cat.parentId,
           createdAt: cat.createdAt.toISOString(),
           updatedAt: cat.updatedAt.toISOString(),
+          bookmarkCount: cat._count.bookmarks,
+          noteCount: cat._count.notes,
           children: buildTree(cat.id),
         }));
     };

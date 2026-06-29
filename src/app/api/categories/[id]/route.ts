@@ -12,7 +12,7 @@ export async function GET(
       include: {
         children: true,
         _count: {
-          select: { bookmarks: true, children: true },
+          select: { bookmarks: true, notes: true, children: true },
         },
       },
     });
@@ -40,13 +40,14 @@ export async function PUT(
   try {
     const { id } = await params;
     const body = await request.json();
-    const { name, parentId } = body;
+    const { name, parentId, type } = body;
 
     const category = await prisma.category.update({
       where: { id },
       data: {
         name,
         parentId: parentId || null,
+        ...(type && { type }),
       },
     });
 
@@ -66,17 +67,36 @@ export async function DELETE(
   try {
     const { id } = await params;
 
+    // Get category first to check type
+    const category = await prisma.category.findUnique({
+      where: { id },
+    });
+
+    if (!category) {
+      return NextResponse.json(
+        { error: "Category not found" },
+        { status: 404 }
+      );
+    }
+
     // Move child categories to parent (set parentId to null)
     await prisma.category.updateMany({
       where: { parentId: id },
       data: { parentId: null },
     });
 
-    // Move bookmarks to uncategorized (set categoryId to null)
-    await prisma.bookmark.updateMany({
-      where: { categoryId: id },
-      data: { categoryId: null },
-    });
+    if (category.type === "bookmark") {
+      // Move bookmarks to uncategorized (set categoryId to null)
+      await prisma.bookmark.updateMany({
+        where: { categoryId: id },
+        data: { categoryId: null },
+      });
+    } else {
+      // Delete note-category associations for note type
+      await prisma.noteCategory.deleteMany({
+        where: { categoryId: id },
+      });
+    }
 
     await prisma.category.delete({
       where: { id },

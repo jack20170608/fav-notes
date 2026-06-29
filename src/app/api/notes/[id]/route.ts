@@ -9,13 +9,27 @@ export async function GET(
     const { id } = await params;
     const note = await prisma.note.findUnique({
       where: { id },
+      include: {
+        categories: {
+          include: {
+            category: true,
+          },
+        },
+      },
     });
 
     if (!note) {
       return NextResponse.json({ error: "Note not found" }, { status: 404 });
     }
 
-    return NextResponse.json(note);
+    const transformed = {
+      ...note,
+      categoryIds: note.categories.map((c) => c.categoryId),
+      categories: note.categories.map((c) => c.category),
+      tags: JSON.parse(note.tags || "[]"),
+    };
+
+    return NextResponse.json(transformed);
   } catch (error) {
     return NextResponse.json(
       { error: "Failed to fetch note" },
@@ -31,7 +45,25 @@ export async function PUT(
   try {
     const { id } = await params;
     const body = await request.json();
-    const { title, content, tags, isPinned, isStarred, notebookId } = body;
+    const { title, content, tags, isPinned, isStarred, categoryIds } = body;
+
+    // 如果有 categoryIds，更新分类关联
+    if (categoryIds !== undefined) {
+      // 先删除现有关联
+      await prisma.noteCategory.deleteMany({
+        where: { noteId: id },
+      });
+
+      // 再创建新的关联
+      if (categoryIds && categoryIds.length > 0) {
+        await prisma.noteCategory.createMany({
+          data: categoryIds.map((categoryId: string) => ({
+            noteId: id,
+            categoryId,
+          })),
+        });
+      }
+    }
 
     const note = await prisma.note.update({
       where: { id },
@@ -41,11 +73,24 @@ export async function PUT(
         ...(tags !== undefined && { tags: JSON.stringify(tags) }),
         ...(isPinned !== undefined && { isPinned }),
         ...(isStarred !== undefined && { isStarred }),
-        ...(notebookId !== undefined && { notebookId: notebookId || null }),
+      },
+      include: {
+        categories: {
+          include: {
+            category: true,
+          },
+        },
       },
     });
 
-    return NextResponse.json(note);
+    const transformed = {
+      ...note,
+      categoryIds: note.categories.map((c) => c.categoryId),
+      categories: note.categories.map((c) => c.category),
+      tags: JSON.parse(note.tags || "[]"),
+    };
+
+    return NextResponse.json(transformed);
   } catch (error) {
     return NextResponse.json(
       { error: "Failed to update note" },

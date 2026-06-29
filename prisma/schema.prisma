@@ -7,6 +7,19 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+model Category {
+  id        String     @id @default(cuid())
+  name      String
+  type      String     @default("note") // "note" or "bookmark"
+  parentId  String?
+  parent    Category?  @relation("CategoryTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children  Category[] @relation("CategoryTree")
+  bookmarks Bookmark[]
+  notes     NoteCategory[]
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+}
+
 model Note {
   id         String   @id @default(cuid())
   title      String
@@ -14,32 +27,9 @@ model Note {
   tags       String   @default("[]")
   isPinned   Boolean  @default(false)
   isStarred  Boolean  @default(false)
-  notebookId String?
-  notebook   Notebook? @relation(fields: [notebookId], references: [id], onDelete: SetNull)
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
-}
-
-model Notebook {
-  id        String     @id @default(cuid())
-  name      String
-  parentId  String?
-  parent    Notebook?  @relation("NotebookTree", fields: [parentId], references: [id], onDelete: SetNull)
-  children  Notebook[] @relation("NotebookTree")
-  notes     Note[]
-  createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
-}
-
-model Category {
-  id        String     @id @default(cuid())
-  name      String
-  parentId  String?
-  parent    Category?  @relation("CategoryTree", fields: [parentId], references: [id], onDelete: SetNull)
-  children  Category[] @relation("CategoryTree")
-  bookmarks Bookmark[]
-  createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
+  categories NoteCategory[]
 }
 
 model Bookmark {
@@ -54,6 +44,16 @@ model Bookmark {
   category    Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
+}
+
+model NoteCategory {
+  id         String   @id @default(cuid())
+  noteId     String
+  categoryId String
+  note       Note     @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  category   Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@unique([noteId, categoryId])
 }
 
 model Task {

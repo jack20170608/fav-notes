@@ -1,8 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { FolderIcon, FolderOpenIcon, ChevronRight, ChevronDown, MoreHorizontal, Plus, Pencil, Trash2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { FolderIcon, FolderOpenIcon, ChevronRight, ChevronDown, MoreHorizontal, Plus, Pencil, Trash2, FileText, Bookmark } from "lucide-react";
 import { IconAction } from "@/components/ui/icon-action";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
@@ -17,11 +16,14 @@ import { CategoryTreeNode } from "@/types";
 
 interface CategoryTreeProps {
   categories: CategoryTreeNode[];
-  selectedId: string | null;
-  onSelect: (id: string | null) => void;
+  selectedId: string | null | undefined;
+  onSelect: (id: string | null | undefined) => void;
   onEdit: (category: CategoryTreeNode) => void;
   onDelete: (id: string) => void;
   onAddChild: (parentId: string) => void;
+  type?: "note" | "bookmark";
+  showUncategorized?: boolean;
+  onSelectUncategorized?: () => void;
 }
 
 export function CategoryTree({
@@ -31,12 +33,18 @@ export function CategoryTree({
   onEdit,
   onDelete,
   onAddChild,
+  type = "bookmark",
+  showUncategorized = false,
+  onSelectUncategorized,
 }: CategoryTreeProps) {
+  const label = type === "note" ? "笔记分类" : "分类";
+  const allLabel = type === "note" ? "全部笔记" : "全部书签";
+
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-center justify-between px-4 pb-2 pt-4">
         <span className="text-[10px] font-medium uppercase tracking-widest text-outline">
-          分类
+          {label}
         </span>
         <IconAction
           label="添加分类"
@@ -49,33 +57,39 @@ export function CategoryTree({
       </div>
       <ScrollArea className="flex-1">
         <div className="space-y-0.5 px-2 pb-4">
-          {/* All bookmarks option */}
+          {/* All items option */}
           <button
             onClick={() => onSelect(null)}
             className={cn(
               "flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-sm transition-colors",
-              selectedId === null
+              selectedId === null || selectedId === undefined
                 ? "bg-secondary-fixed font-medium text-on-secondary-fixed"
                 : "text-on-surface-variant hover:bg-surface-container-high",
             )}
           >
-            <FolderIcon className="h-4 w-4" />
-            <span className="flex-1 text-left">全部书签</span>
+            {type === "note" ? (
+              <FileText className="h-4 w-4" />
+            ) : (
+              <Bookmark className="h-4 w-4" />
+            )}
+            <span className="flex-1 text-left">{allLabel}</span>
           </button>
 
-        {/* Uncategorized option */}
-        <button
-          onClick={() => onSelect("uncategorized")}
-          className={cn(
-            "flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-sm transition-colors",
-            selectedId === "uncategorized"
-              ? "bg-secondary-fixed font-medium text-on-secondary-fixed"
-              : "text-on-surface-variant hover:bg-surface-container-high",
+          {/* Uncategorized option */}
+          {showUncategorized && (
+            <button
+              onClick={() => onSelectUncategorized?.()}
+              className={cn(
+                "flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-sm transition-colors",
+                selectedId === "uncategorized"
+                  ? "bg-secondary-fixed font-medium text-on-secondary-fixed"
+                  : "text-on-surface-variant hover:bg-surface-container-high",
+              )}
+            >
+              <FolderIcon className="h-4 w-4" />
+              <span className="flex-1 text-left">未分类</span>
+            </button>
           )}
-        >
-          <FolderIcon className="h-4 w-4" />
-          <span className="flex-1 text-left">未分类</span>
-        </button>
 
         {/* Category tree */}
         {categories.map((category) => (
@@ -97,8 +111,8 @@ export function CategoryTree({
 
 interface CategoryTreeItemProps {
   category: CategoryTreeNode;
-  selectedId: string | null;
-  onSelect: (id: string | null) => void;
+  selectedId: string | null | undefined;
+  onSelect: (id: string | null | undefined) => void;
   onEdit: (category: CategoryTreeNode) => void;
   onDelete: (id: string) => void;
   onAddChild: (parentId: string) => void;

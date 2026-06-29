@@ -18,6 +18,7 @@ interface CategoryDialogProps {
   category: CategoryTreeNode | null;
   parentId: string | null;
   onSave: (name: string, parentId: string | null) => void;
+  type?: "note" | "bookmark";
 }
 
 export function CategoryDialog({
@@ -26,6 +27,7 @@ export function CategoryDialog({
   category,
   parentId,
   onSave,
+  type = "note",
 }: CategoryDialogProps) {
   const [name, setName] = useState("");
   const [selectedParentId, setSelectedParentId] = useState<string | null>(null);
@@ -47,12 +49,12 @@ export function CategoryDialog({
   // Fetch all categories for parent selection
   useEffect(() => {
     if (open) {
-      fetch("/api/categories")
+      fetch(`/api/categories?type=${type}`)
         .then((res) => res.json())
         .then((data) => setAllCategories(data))
         .catch(console.error);
     }
-  }, [open]);
+  }, [open, type]);
 
   const handleSave = () => {
     if (!name.trim()) return;

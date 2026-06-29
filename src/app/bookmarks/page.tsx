@@ -26,7 +26,7 @@ export default function BookmarksPage() {
 
   const fetchCategories = async () => {
     try {
-      const response = await fetch("/api/categories/tree");
+      const response = await fetch("/api/categories/tree?type=bookmark");
       if (response.ok) {
         const data = await response.json();
         setCategories(data);
@@ -194,10 +194,11 @@ export default function BookmarksPage() {
       <CategoryTree
         categories={categories}
         selectedId={selectedCategoryId}
-        onSelect={setSelectedCategoryId}
+        onSelect={(id) => setSelectedCategoryId(id ?? null)}
         onEdit={handleEditCategory}
         onDelete={handleDeleteCategory}
         onAddChild={handleAddCategory}
+        type="bookmark"
       />
     </div>
   );

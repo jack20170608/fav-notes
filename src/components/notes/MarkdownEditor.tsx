@@ -17,14 +17,16 @@ import {
   Star,
   Trash2,
   FileText,
+  Tags,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { IconAction } from "@/components/ui/icon-action";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
-import { Note } from "@/types";
+import { Note, Category } from "@/types";
 
 interface MarkdownEditorProps {
   note: Note | null;
@@ -32,6 +34,7 @@ interface MarkdownEditorProps {
   onDelete: (id: string) => void;
   onTogglePin: (note: Note) => void;
   onToggleStar: (note: Note) => void;
+  categories?: Category[];
 }
 
 type ViewMode = "edit" | "preview";
@@ -42,21 +45,26 @@ export function MarkdownEditor({
   onDelete,
   onTogglePin,
   onToggleStar,
+  categories = [],
 }: MarkdownEditorProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
   const [viewMode, setViewMode] = useState<ViewMode>("edit");
   const [dirty, setDirty] = useState(false);
+  const [selectedCategoryIds, setSelectedCategoryIds] = useState<string[]>([]);
+  const [showCategoryPicker, setShowCategoryPicker] = useState(false);
 
   useEffect(() => {
     /* eslint-disable react-hooks/set-state-in-effect */
     if (note) {
       setTitle(note.title);
       setContent(note.content);
+      setSelectedCategoryIds(note.categoryIds || []);
     } else {
       setTitle("");
       setContent("");
+      setSelectedCategoryIds([]);
     }
     setDirty(false);
     setViewMode("edit");
@@ -116,8 +124,22 @@ export function MarkdownEditor({
 
   const handleSave = () => {
     if (!note) return;
-    onSave({ ...note, title: title || "无标题", content });
+    onSave({
+      ...note,
+      title: title || "无标题",
+      content,
+      categoryIds: selectedCategoryIds,
+    });
     setDirty(false);
+  };
+
+  const handleCategoryToggle = (categoryId: string) => {
+    setSelectedCategoryIds((prev) =>
+      prev.includes(categoryId)
+        ? prev.filter((id) => id !== categoryId)
+        : [...prev, categoryId],
+    );
+    setDirty(true);
   };
 
   useEffect(() => {
@@ -146,6 +168,11 @@ export function MarkdownEditor({
       </div>
     );
   }
+
+  // 获取选中的分类对象
+  const selectedCategories = categories.filter((c) =>
+    selectedCategoryIds.includes(c.id),
+  );
 
   return (
     <section className="flex flex-1 flex-col overflow-hidden bg-surface-container-lowest">
@@ -201,6 +228,51 @@ export function MarkdownEditor({
 
         <Separator orientation="vertical" className="mx-1 h-5" />
 
+        {/* 分类按钮 */}
+        <div className="relative">
+          <IconAction
+            label="分类"
+            variant="ghost"
+            size="icon-sm"
+            onClick={() => setShowCategoryPicker(!showCategoryPicker)}
+          >
+            <Tags className={cn("size-4", selectedCategoryIds.length > 0 && "text-brand")} />
+          </IconAction>
+          {showCategoryPicker && categories.length > 0 && (
+            <div className="absolute right-0 top-full z-50 mt-1 w-48 rounded-lg border bg-surface p-2 shadow-lg">
+              <div className="mb-2 text-xs text-outline">选择分类</div>
+              {categories.map((category) => (
+                <button
+                  key={category.id}
+                  onClick={() => handleCategoryToggle(category.id)}
+                  className={cn(
+                    "flex w-full items-center gap-2 rounded px-2 py-1 text-sm hover:bg-surface-container-high",
+                    selectedCategoryIds.includes(category.id) && "bg-surface-container-high",
+                  )}
+                >
+                  <div
+                    className={cn(
+                      "size-4 rounded border",
+                      selectedCategoryIds.includes(category.id)
+                        ? "bg-primary border-primary"
+                        : "border-outline",
+                    )}
+                  >
+                    {selectedCategoryIds.includes(category.id) && (
+                      <svg className="size-full text-on-primary" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
+                        <polyline points="20 6 9 17 4 12" />
+                      </svg>
+                    )}
+                  </div>
+                  {category.name}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <Separator orientation="vertical" className="mx-1 h-5" />
+
         <IconAction
           label={note.isPinned ? "取消置顶" : "置顶"}
           variant="ghost"
@@ -244,6 +316,16 @@ export function MarkdownEditor({
           placeholder="笔记标题"
           className="h-9 border-0 px-0 text-xl font-semibold shadow-none focus-visible:ring-0"
         />
+        {/* 显示已选分类 */}
+        {selectedCategories.length > 0 && (
+          <div className="mt-2 flex flex-wrap gap-1">
+            {selectedCategories.map((cat) => (
+              <Badge key={cat.id} variant="secondary" className="text-xs">
+                {cat.name}
+              </Badge>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* 编辑区 / 预览区 */}

@@ -5,27 +5,21 @@ export interface Note {
   tags: string;
   isPinned: boolean;
   isStarred: boolean;
-  notebookId: string | null;
   createdAt: string;
   updatedAt: string;
+  // 以下字段可能由 API 返回
+  categoryIds?: string[];
+  categories?: Category[];
 }
 
-export interface Notebook {
-  id: string;
-  name: string;
-  parentId: string | null;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface NotebookTreeNode extends Notebook {
-  children: NotebookTreeNode[];
-  notes: Note[];
+export interface NoteWithCategories extends Note {
+  categories: Category[];
 }
 
 export interface Category {
   id: string;
   name: string;
+  type: "note" | "bookmark";
   parentId: string | null;
   createdAt: string;
   updatedAt: string;
@@ -33,6 +27,13 @@ export interface Category {
 
 export interface CategoryTreeNode extends Category {
   children: CategoryTreeNode[];
+}
+
+// 笔记-分类关联
+export interface NoteCategory {
+  id: string;
+  noteId: string;
+  categoryId: string;
 }
 
 export interface Bookmark {

@@ -1,75 +1,138 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/layout/AppShell";
-import { NotebookTree } from "@/components/notes/NotebookTree";
-import { NotebookDialog } from "@/components/notes/NotebookDialog";
+import { CategoryTree } from "@/components/bookmarks/CategoryTree";
+import { CategoryDialog } from "@/components/bookmarks/CategoryDialog";
 import { MarkdownEditor } from "@/components/notes/MarkdownEditor";
-import { Note, NotebookTreeNode } from "@/types";
+import { Note, CategoryTreeNode, Category } from "@/types";
+import { Plus, ChevronLeft, ChevronRight, FileText } from "lucide-react";
+import { Button } from "@/components/ui/button";
 
-type NotebookFilter = string | "null" | undefined;
+type CategoryFilter = string | "null" | "uncategorized" | undefined;
+
+const ITEMS_PER_PAGE = 20;
 
 export default function NotesPage() {
-  const [tree, setTree] = useState<NotebookTreeNode[]>([]);
-  const [unfiledNotes, setUnfiledNotes] = useState<Note[]>([]);
+  const [tree, setTree] = useState<CategoryTreeNode[]>([]);
+  const [allNotes, setAllNotes] = useState<Note[]>([]);
+  const [allCategories, setAllCategories] = useState<Category[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
 
-  const [selectedNotebookId, setSelectedNotebookId] = useState<NotebookFilter>(undefined);
+  const [selectedCategoryId, setSelectedCategoryId] = useState<CategoryFilter>(undefined);
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
 
-  const [notebookDialogOpen, setNotebookDialogOpen] = useState(false);
-  const [editingNotebook, setEditingNotebook] = useState<NotebookTreeNode | null>(null);
-  const [newNotebookParentId, setNewNotebookParentId] = useState<string | null>(null);
+  // 分页状态
+  const [currentPage, setCurrentPage] = useState(1);
+
+  const [categoryDialogOpen, setCategoryDialogOpen] = useState(false);
+  const [editingCategory, setEditingCategory] = useState<CategoryTreeNode | null>(null);
+  const [newCategoryParentId, setNewCategoryParentId] = useState<string | null>(null);
 
   const [isLoading, setIsLoading] = useState(true);
 
-  const selectedNote = useFindNote(tree, unfiledNotes, selectedNoteId);
+  // 获取选中的笔记
+  const selectedNote = allNotes.find((n) => n.id === selectedNoteId) || null;
 
   const fetchTree = async () => {
     try {
-      const response = await fetch("/api/notebooks/tree");
+      const response = await fetch("/api/categories/tree?type=note");
       if (response.ok) {
         const data = await response.json();
         setTree(data);
       }
     } catch (error) {
-      console.error("Failed to fetch notebook tree:", error);
+      console.error("Failed to fetch category tree:", error);
     }
   };
 
-  const fetchUnfiledNotes = async () => {
+  const fetchCategories = async () => {
     try {
-      const response = await fetch("/api/notes?notebookId=null");
+      const response = await fetch("/api/categories?type=note");
       if (response.ok) {
         const data = await response.json();
-        setUnfiledNotes(data);
+        setAllCategories(data);
       }
     } catch (error) {
-      console.error("Failed to fetch unfiled notes:", error);
+      console.error("Failed to fetch categories:", error);
+    }
+  };
+
+  const fetchAllNotes = async () => {
+    try {
+      const response = await fetch("/api/notes");
+      if (response.ok) {
+        const data = await response.json();
+        setAllNotes(data);
+      }
+    } catch (error) {
+      console.error("Failed to fetch notes:", error);
     } finally {
       setIsLoading(false);
     }
   };
 
   useEffect(() => {
-    // 数据加载:拉取笔记本树属合法同步场景
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchTree();
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    fetchUnfiledNotes();
+    fetchCategories();
+    fetchAllNotes();
   }, []);
+
+  // 重置分页当分类改变时
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [selectedCategoryId, searchQuery]);
 
   const refresh = () => {
     fetchTree();
-    fetchUnfiledNotes();
+    fetchCategories();
+    fetchAllNotes();
   };
+
+  // 过滤笔记
+  const filteredNotes = useMemo(() => {
+    let notes = allNotes;
+
+    // 按分类过滤
+    if (!selectedCategoryId || selectedCategoryId === "uncategorized") {
+      if (selectedCategoryId === "uncategorized" || selectedCategoryId === "null") {
+        notes = notes.filter((n) => !n.categoryIds || n.categoryIds.length === 0);
+      }
+    } else if (selectedCategoryId) {
+      notes = notes.filter((n) => n.categoryIds?.includes(selectedCategoryId));
+    }
+
+    // 按搜索词过滤
+    if (searchQuery.trim()) {
+      const query = searchQuery.toLowerCase();
+      notes = notes.filter(
+        (n) =>
+          n.title.toLowerCase().includes(query) ||
+          n.content.toLowerCase().includes(query)
+      );
+    }
+
+    // 按更新时间排序（置顶优先）
+    return notes.sort((a, b) => {
+      if (a.isPinned !== b.isPinned) return a.isPinned ? -1 : 1;
+      return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
+    });
+  }, [allNotes, selectedCategoryId, searchQuery]);
+
+  // 分页
+  const totalPages = Math.ceil(filteredNotes.length / ITEMS_PER_PAGE);
+  const paginatedNotes = useMemo(() => {
+    const start = (currentPage - 1) * ITEMS_PER_PAGE;
+    return filteredNotes.slice(start, start + ITEMS_PER_PAGE);
+  }, [filteredNotes, currentPage]);
 
   // ---- 笔记操作 ----
   const handleSaveNote = async (note: Partial<Note>) => {
     try {
       const method = note.id ? "PUT" : "POST";
       const url = note.id ? `/api/notes/${note.id}` : "/api/notes";
+
       const response = await fetch(url, {
         method,
         headers: { "Content-Type": "application/json" },
@@ -78,10 +141,6 @@ export default function NotesPage() {
       if (response.ok) {
         const saved = await response.json();
         toast.success(note.id ? "笔记已更新" : "笔记已创建");
-        // 新建笔记:根据其 notebookId 选中对应笔记本,让树自动展开并高亮新笔记
-        if (!note.id) {
-          setSelectedNotebookId(saved.notebookId ?? "null");
-        }
         setSelectedNoteId(saved.id);
         refresh();
       } else {
@@ -115,48 +174,30 @@ export default function NotesPage() {
     await handleSaveNote({ ...note, isStarred: !note.isStarred });
   };
 
-  // New Entry → 新建笔记到当前选中的笔记本(或未归类)
+  // New Entry → 新建笔记
   const handleNewNote = useCallback(() => {
-    const notebookId =
-      selectedNotebookId === undefined || selectedNotebookId === "null"
-        ? null
-        : selectedNotebookId;
-    handleSaveNote({
-      title: "无标题",
-      content: "",
-      notebookId,
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedNotebookId]);
-
-  // 左栏点"新建笔记"按钮 → 指定笔记本
-  const handleAddNote = useCallback(
-    (notebookId: string | null) => {
-      handleSaveNote({ title: "无标题", content: "", notebookId });
-      setSelectedNotebookId(notebookId ?? "null");
-    },
-    [],
-  );
-
-  // ---- 笔记本操作 ----
-  const handleAddNotebook = useCallback((parentId: string | null = null) => {
-    setEditingNotebook(null);
-    setNewNotebookParentId(parentId);
-    setNotebookDialogOpen(true);
+    handleSaveNote({ title: "无标题", content: "" });
   }, []);
 
-  const handleEditNotebook = useCallback((notebook: NotebookTreeNode) => {
-    setEditingNotebook(notebook);
-    setNewNotebookParentId(null);
-    setNotebookDialogOpen(true);
+  // ---- 分类操作 ----
+  const handleAddCategory = useCallback((parentId: string | null = null) => {
+    setEditingCategory(null);
+    setNewCategoryParentId(parentId);
+    setCategoryDialogOpen(true);
   }, []);
 
-  const handleDeleteNotebook = async (id: string) => {
+  const handleEditCategory = useCallback((category: CategoryTreeNode) => {
+    setEditingCategory(category);
+    setNewCategoryParentId(null);
+    setCategoryDialogOpen(true);
+  }, []);
+
+  const handleDeleteCategory = async (id: string) => {
     try {
-      const response = await fetch(`/api/notebooks/${id}`, { method: "DELETE" });
+      const response = await fetch(`/api/categories/${id}`, { method: "DELETE" });
       if (response.ok) {
-        toast.success("笔记本已删除");
-        if (selectedNotebookId === id) setSelectedNotebookId(undefined);
+        toast.success("分类已删除");
+        if (selectedCategoryId === id) setSelectedCategoryId(undefined);
         refresh();
       } else {
         toast.error("删除失败");
@@ -166,19 +207,19 @@ export default function NotesPage() {
     }
   };
 
-  const handleSaveNotebook = async (name: string, parentId: string | null) => {
+  const handleSaveCategory = async (name: string, parentId: string | null) => {
     try {
-      const method = editingNotebook?.id ? "PUT" : "POST";
-      const url = editingNotebook?.id
-        ? `/api/notebooks/${editingNotebook.id}`
-        : "/api/notebooks";
+      const method = editingCategory?.id ? "PUT" : "POST";
+      const url = editingCategory?.id
+        ? `/api/categories/${editingCategory.id}`
+        : "/api/categories";
       const response = await fetch(url, {
         method,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, parentId }),
+        body: JSON.stringify({ name, parentId, type: "note" }),
       });
       if (response.ok) {
-        toast.success(editingNotebook?.id ? "笔记本已更新" : "笔记本已创建");
+        toast.success(editingCategory?.id ? "分类已更新" : "分类已创建");
         refresh();
       } else {
         toast.error("操作失败");
@@ -189,74 +230,133 @@ export default function NotesPage() {
   };
 
   const leftPanel = (
-    <aside className="w-72 shrink-0 overflow-hidden border-r border-outline-variant bg-surface-container-low">
-      <NotebookTree
-        notebooks={tree}
-        unfiledNotes={unfiledNotes}
-        selectedNotebookId={selectedNotebookId}
-        selectedNoteId={selectedNoteId}
-        onSelectNotebook={setSelectedNotebookId}
-        onSelectNote={(note) => setSelectedNoteId(note.id)}
-        onAddNotebook={handleAddNotebook}
-        onEditNotebook={handleEditNotebook}
-        onDeleteNotebook={handleDeleteNotebook}
-        onAddNote={handleAddNote}
+    <aside className="w-56 shrink-0 overflow-hidden border-r border-outline-variant bg-surface-container-low">
+      <CategoryTree
+        categories={tree}
+        selectedId={selectedCategoryId}
+        onSelect={(id) => setSelectedCategoryId(id ?? undefined)}
+        onEdit={handleEditCategory}
+        onDelete={handleDeleteCategory}
+        onAddChild={handleAddCategory}
+        type="note"
+        showUncategorized
+        onSelectUncategorized={() => setSelectedCategoryId("uncategorized")}
       />
     </aside>
   );
 
   return (
     <AppShell leadingPanel={leftPanel} onNewEntry={handleNewNote}>
-      {/* 搜索栏 */}
-      <div className="flex shrink-0 items-center gap-2 border-b border-outline-variant px-4 py-2">
-        <input
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="搜索笔记... (功能将在选中后过滤)"
-          className="h-8 flex-1 rounded-lg border border-outline-variant bg-surface-container-low px-3 text-sm focus:border-primary focus:outline-none"
-        />
-        {!selectedNote && (
-          <span className="text-xs text-outline">
-            {isLoading ? "加载中..." : "请从左侧选择笔记"}
-          </span>
-        )}
+      <div className="flex flex-1 min-h-0 overflow-hidden">
+        {/* 左侧：笔记列表区域 */}
+        <div className="w-80 shrink-0 border-r border-outline-variant flex flex-col bg-surface">
+          {/* 搜索栏 + 新建按钮 */}
+          <div className="flex items-center gap-2 border-b border-outline-variant p-2">
+            <input
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="搜索笔记..."
+              className="flex-1 h-9 rounded-lg border border-outline-variant bg-surface-container-low px-3 text-sm focus:border-primary focus:outline-none"
+            />
+            <Button size="sm" onClick={handleNewNote} className="shrink-0">
+              <Plus className="size-4" />
+            </Button>
+          </div>
+
+          {/* 笔记列表 */}
+          <div className="flex-1 overflow-auto">
+            {isLoading ? (
+              <div className="text-center text-sm text-outline py-8">加载中...</div>
+            ) : paginatedNotes.length === 0 ? (
+              <div className="text-center text-sm text-outline py-8">
+                {searchQuery ? "没有匹配的笔记" : "暂无笔记"}
+              </div>
+            ) : (
+              <div className="divide-y divide-outline-variant">
+                {paginatedNotes.map((note) => (
+                  <button
+                    key={note.id}
+                    onClick={() => setSelectedNoteId(note.id)}
+                    className={`w-full text-left px-3 py-2.5 hover:bg-surface-container-high transition-colors ${
+                      selectedNoteId === note.id
+                        ? "bg-secondary-container"
+                        : ""
+                    }`}
+                  >
+                    <div className="flex items-start gap-2">
+                      <FileText className="size-4 mt-0.5 shrink-0 text-outline" />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-sm font-medium truncate">
+                          {note.isPinned && <span className="text-brand mr-1">📌</span>}
+                          {note.title || "无标题"}
+                        </div>
+                        <div className="text-xs text-outline truncate mt-0.5">
+                          {note.content?.slice(0, 50) || "无内容"}
+                        </div>
+                        <div className="text-xs text-outline mt-1">
+                          {new Date(note.updatedAt).toLocaleDateString("zh-CN")}
+                          {note.categoryIds && note.categoryIds.length > 0 && (
+                            <span className="ml-2 text-brand">
+                              {note.categoryIds.length} 个分类
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* 分页 */}
+          {totalPages > 1 && (
+            <div className="flex items-center justify-between border-t border-outline-variant px-3 py-2 bg-surface-container-low">
+              <span className="text-xs text-outline">
+                第 {currentPage}/{totalPages} 页
+              </span>
+              <div className="flex gap-1">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  disabled={currentPage === 1}
+                >
+                  <ChevronLeft className="size-4" />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                  disabled={currentPage === totalPages}
+                >
+                  <ChevronRight className="size-4" />
+                </Button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* 右侧：编辑器区域 */}
+        <div className="flex-1 min-w-0 overflow-hidden">
+          <MarkdownEditor
+            note={selectedNote}
+            onSave={handleSaveNote}
+            onDelete={handleDeleteNote}
+            onTogglePin={handleTogglePin}
+            onToggleStar={handleToggleStar}
+            categories={allCategories}
+          />
+        </div>
       </div>
 
-      {/* 中间:编辑器 / 空状态 */}
-      <MarkdownEditor
-        note={selectedNote}
-        onSave={handleSaveNote}
-        onDelete={handleDeleteNote}
-        onTogglePin={handleTogglePin}
-        onToggleStar={handleToggleStar}
-      />
-
-      <NotebookDialog
-        open={notebookDialogOpen}
-        onOpenChange={setNotebookDialogOpen}
-        notebook={editingNotebook}
-        parentId={newNotebookParentId}
-        onSave={handleSaveNotebook}
+      <CategoryDialog
+        open={categoryDialogOpen}
+        onOpenChange={setCategoryDialogOpen}
+        category={editingCategory}
+        parentId={newCategoryParentId}
+        onSave={handleSaveCategory}
       />
     </AppShell>
   );
-}
-
-/** 从树+未归类中按 id 查找选中的笔记 */
-function useFindNote(
-  tree: NotebookTreeNode[],
-  unfiledNotes: Note[],
-  noteId: string | null,
-): Note | null {
-  if (!noteId) return null;
-  const search = (nodes: NotebookTreeNode[]): Note | null => {
-    for (const nb of nodes) {
-      const found = nb.notes.find((n) => n.id === noteId);
-      if (found) return found;
-      const inChild = search(nb.children);
-      if (inChild) return inChild;
-    }
-    return null;
-  };
-  return search(tree) ?? unfiledNotes.find((n) => n.id === noteId) ?? null;
 }
